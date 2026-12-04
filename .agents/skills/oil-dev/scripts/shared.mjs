@@ -13,15 +13,13 @@ export const IGNORED_DIRS = new Set([
   '.venv',
   '__pycache__',
   'coverage',
+  'shots',
   '.agents',
   '.claude',
   '.cursor',
   '.gemini',
   '.opencode',
   '.codex',
-  '_bmad',
-  '_bmad-output',
-  '.taskmaster',
   '.antislop-pixel',
 ]);
 
@@ -62,16 +60,29 @@ export function runGit(root, args) {
 }
 
 /** Convert a glob pattern to a normalized forward-slash RegExp. */
-function globToRegex(pattern) {
+export function globToRegex(pattern) {
   let norm = pattern.trim().replace(/^\.\//, '').replace(/\\/g, '/');
   if (norm.endsWith('/')) norm += '**';
-  const regex = norm
-    .replace(/[.+^${}()|[\]]/g, '\\$&')
-    .replace(/\*\*/g, '__GLOBSTAR__')
-    .replace(/\*/g, '[^/]*')
-    .replace(/\?/g, '[^/]')
-    .replace(/__GLOBSTAR__/g, '.*');
-  return new RegExp(`^${regex}$`);
+  const tokens = [];
+  for (let i = 0; i < norm.length; ) {
+    if (norm.startsWith('**/', i)) {
+      tokens.push('(?:.*/)?');
+      i += 3;
+    } else if (norm.startsWith('**', i)) {
+      tokens.push('.*');
+      i += 2;
+    } else if (norm[i] === '*') {
+      tokens.push('[^/]*');
+      i += 1;
+    } else if (norm[i] === '?') {
+      tokens.push('[^/]');
+      i += 1;
+    } else {
+      tokens.push(norm[i].replace(/[.+^${}()|[\]\\]/g, '\\$&'));
+      i += 1;
+    }
+  }
+  return new RegExp(`^${tokens.join('')}$`);
 }
 
 /** Check whether a relative forward-slash path matches any glob pattern. */

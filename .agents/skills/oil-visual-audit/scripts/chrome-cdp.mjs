@@ -21,9 +21,11 @@ export function findChrome() {
     ],
   }[process.platform] || [];
   for (const c of candidates) if (c && fs.existsSync(c)) return c;
-  const cmd = process.platform === 'win32' ? 'where.exe' : 'which';
+  const isWin = process.platform === 'win32';
   for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge']) {
-    const r = spawnSync(cmd, [bin], { encoding: 'utf8', windowsHide: true });
+    const r = isWin
+      ? spawnSync('where.exe', [bin], { encoding: 'utf8', windowsHide: true })
+      : spawnSync('sh', ['-c', 'command -v "$1"', '_', bin], { encoding: 'utf8' });
     if (r.status === 0 && r.stdout.trim()) return r.stdout.trim().split(/\r?\n/)[0];
   }
   throw new Error('No Chrome, Chromium, or Edge binary found. Install one or set CHROME_PATH.');
@@ -38,7 +40,8 @@ function killProfileProcesses(profileName) {
     }
     return;
   }
-  const r = spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 5000 });
+  let r = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8', timeout: 5000 });
+  if (r.status !== 0) r = spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 5000 });
   for (const line of (r.stdout || '').split('\n')) {
     if (!line.includes(profileName)) continue;
     const pid = Number(line.trim().split(/\s+/)[0]);

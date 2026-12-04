@@ -20,6 +20,17 @@ const MIME = {
 
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+export function sanitizeCardId(raw, fallback = 'card') {
+  const str = String(raw || '').trim();
+  if (!str) return fallback;
+  const cleaned = str
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .replace(/\.{2,}/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .replace(/-+/g, '-');
+  return cleaned || fallback;
+}
+
 function startStaticServer(rootDir) {
   const realRoot = fs.realpathSync(rootDir);
   const server = http.createServer((req, res) => {
@@ -56,9 +67,23 @@ const BROWSER_AUDIT_EXPR = `(() => {
   const rgba = (v) => { c.clearRect(0,0,1,1); c.fillStyle = 'rgba(0,0,0,0)'; c.fillStyle = v; c.fillRect(0,0,1,1); const d = c.getImageData(0,0,1,1).data; return { r:d[0], g:d[1], b:d[2], a:d[3]/255 }; };
   const lum = ({r,g,b}) => { const f = (v) => { v/=255; return v<=0.03928 ? v/12.92 : ((v+0.055)/1.055)**2.4; }; return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b); };
   const ratio = (a,b) => { const x=lum(a), y=lum(b); return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05); };
-  const bgOf = (el) => {
-    for (let p = el; p; p = p.parentElement) { const col = rgba(getComputedStyle(p).backgroundColor); if (col.a >= 0.9) return col; }
-    return { r: 255, g: 255, b: 255, a: 1 };
+  const blend = (fg, bg) => {
+    const a = fg.a + bg.a * (1 - fg.a);
+    if (!a) return { r: 255, g: 255, b: 255, a: 1 };
+    return { r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a, g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a, b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a, a };
+  };
+  const bgInfo = (el) => {
+    const layers = [];
+    for (let p = el; p; p = p.parentElement) {
+      const pst = getComputedStyle(p);
+      if (pst.backgroundImage && pst.backgroundImage !== 'none') return { skipContrast: true };
+      const col = rgba(pst.backgroundColor);
+      if (col.a > 0) layers.push(col);
+      if (col.a >= 0.99) break;
+    }
+    let cur = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) cur = blend(layers[i], cur);
+    return { skipContrast: false, color: cur };
   };
   for (const el of document.body.querySelectorAll('*')) {
     const st = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -67,14 +92,18 @@ const BROWSER_AUDIT_EXPR = `(() => {
     const fs = parseFloat(st.fontSize);
     if (text.length >= 2 && fs > 0) {
       if (fs < 11) issues.push({ rule: 'smallText', detail: el.tagName.toLowerCase() + ' ' + fs + 'px' });
-      const cr = ratio(rgba(st.color), bgOf(el));
-      const floor = fs < 14 ? 4.5 : 3.0;
-      if (cr < floor) issues.push({ rule: 'contrastLow', detail: el.tagName.toLowerCase() + ' ' + cr.toFixed(2) + ':1' });
+      const bg = bgInfo(el);
+      if (!bg.skipContrast) {
+        const cr = ratio(rgba(st.color), bg.color);
+        const floor = fs < 14 ? 4.5 : 3.0;
+        if (cr < floor) issues.push({ rule: 'contrastLow', detail: el.tagName.toLowerCase() + ' ' + cr.toFixed(2) + ':1' });
+      }
     }
     if (el.matches('input:not([type=hidden]),textarea,select') && innerWidth <= 480 && fs < 16) {
       issues.push({ rule: 'mobileInputZoom', detail: el.tagName.toLowerCase() + ' ' + fs + 'px' });
     }
-    if (innerWidth <= 480 && el.matches('a,button,input:not([type=hidden]),select') && (r.width < 44 || r.height < 44)) {
+    const isInlineProseLink = el.tagName === 'A' && st.display === 'inline' && el.closest('p,li,blockquote,dd,td,figcaption');
+    if (innerWidth <= 480 && el.matches('a,button,input:not([type=hidden]),select') && !isInlineProseLink && (r.width < 44 || r.height < 44)) {
       issues.push({ rule: 'smallTapTarget', detail: el.tagName.toLowerCase() + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) });
     }
     if (r.top < innerHeight && r.bottom > 0 && r.width >= 40 && parseFloat(st.opacity) <= 0.05 && (text.length >= 4 || el.tagName === 'IMG')) {
@@ -84,7 +113,7 @@ const BROWSER_AUDIT_EXPR = `(() => {
   return issues;
 })()`;
 
-function renderShowcaseHtml(card, specDir) {
+export function renderShowcaseHtml(card, specDir) {
   const theme = THEMES[card.theme] || THEMES['warm-paper'];
   const [w, h] = RATIOS[card.ratio] || RATIOS['16:9'];
   let imgSrc = card.image || '';
@@ -211,7 +240,8 @@ async function main() {
         const [width, height] = RATIOS[card.ratio] || RATIOS['16:9'];
         const html = renderShowcaseHtml(card, path.dirname(specPath));
         const url = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
-        const outFile = path.join(outDir, `${card.id || `card-${i + 1}`}.png`);
+        const safeId = sanitizeCardId(card.id, `card-${i + 1}`);
+        const outFile = path.join(outDir, `${safeId}.png`);
         results.push(await capturePage(cdp, url, { width, height, dpr: 2, outFile, audit: false }));
       }
     } else {

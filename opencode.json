@@ -7,12 +7,12 @@
   "mcp": {
     "context7": {
       "type": "local",
-      "command": ["npx", "-y", "@upstash/context7-mcp"],
-      "enabled": true
-    },
-    "taskmaster-ai": {
-      "type": "local",
-      "command": ["npx", "-y", "task-master-ai"],
+      "command": [
+        "node",
+        ".agents/mcp/npx-stdio.mjs",
+        "-y",
+        "@upstash/context7-mcp@4.9.4"
+      ],
       "enabled": true
     }
   }

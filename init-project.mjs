@@ -2,176 +2,232 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { findChrome } from './.agents/skills/oil-visual-audit/scripts/chrome-cdp.mjs';
+import { BUNDLED_SKILLS } from './verify-governance.mjs';
 
-const skipTools = process.argv.includes('--skip-tools');
-const isUpdate = process.argv.includes('--update');
-const isWindows = os.platform() === 'win32';
-const npxCmd = isWindows ? 'npx.cmd' : 'npx';
-const projectName = path.basename(process.cwd());
+export { BUNDLED_SKILLS };
 
-const BUNDLED_SKILLS = ['oil-dev', 'git-ship', 'oil-motion-effect', 'oil-visual-audit'];
-const DMDG_ROOTS = ['.agents', '.cursor', '.claude', '.gemini', '.opencode', '.codex'];
-const DMDG_UNWANTED = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules', '.windsurfrules', '.github', 'examples'];
+const JSON_CONFIGS = ['.mcp.json', '.vscode/mcp.json', '.cursor/mcp.json', 'opencode.json', 'skills-lock.json'];
+const TOB_SKILLS = [
+  'sharp-edges', 'differential-review', 'supply-chain-risk-auditor',
+  'property-based-testing', 'fp-check', 'variant-analysis', 'agentic-actions-auditor',
+];
 
-console.log(`🚀 ${isUpdate ? 'Updating' : 'Initializing'} AI Project Blueprint (${projectName}) on ${os.platform()} (${os.arch()})...`);
-
-const archFile = path.join(process.cwd(), '.ai', '01-architecture.md');
-if (
-  !isUpdate &&
-  projectName.toLowerCase() !== 'blueprint' &&
-  projectName !== 'agentic-project-template' &&
-  fs.existsSync(archFile)
-) {
-  const archContent = fs.readFileSync(archFile, 'utf8');
-  if (archContent.includes('`[PROJECT_NAME]`')) {
-    fs.writeFileSync(archFile, archContent.replace('`[PROJECT_NAME]`', `\`${projectName}\``), 'utf8');
-    console.log(`✅ Set project name to "${projectName}" in .ai/01-architecture.md`);
-  }
-}
-
-const envExample = `# Local environment secrets (never commit .env)
-# Configure the provider(s) you use with Task Master / Agents:
-OPENAI_API_KEY=
-GOOGLE_API_KEY=
-ANTHROPIC_API_KEY=
-PERPLEXITY_API_KEY=
+const ENV_TEMPLATE = `# Local environment secrets (never commit .env)
+# Optional Context7 API key for higher rate limits:
+CONTEXT7_API_KEY=
 `;
 
-if (!fs.existsSync('.env.example')) {
-  fs.writeFileSync('.env.example', envExample, 'utf8');
-  console.log('✅ Created .env.example');
+const USAGE = `Usage: node init-project.mjs [options]
+
+Options:
+  --skip-tools   Create .env, install pre-commit hook, and mirror bundled skills offline
+  --update       Refresh the 4 curated external skill sources and update skills-lock.json
+  --clean        Remove provisioned external skills and per-agent mirrors (keeps bundled skills)
+  --doctor       Check Node >=22, Git, gh, Chrome/Edge, JSON configs, and Claude skill parity
+  --strict       Exit non-zero if external skill provisioning fails (default in CI)
+  --help, -h     Show this help message`;
+
+function copyDirContents(src, dst) {
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.cpSync(src, dst, { recursive: true, force: true });
 }
 
-if (!fs.existsSync('.env')) {
-  fs.writeFileSync('.env', envExample, 'utf8');
-  console.log('✅ Created local .env file');
-} else {
-  console.log('ℹ️  .env already exists (skipped)');
+function runCommandQuiet(bin, args, cwd) {
+  try {
+    const stdout = execFileSync(bin, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    return { ok: true, stdout: stdout.trim() };
+  } catch (err) {
+    return { ok: false, stdout: '', error: err.message };
+  }
 }
 
-const gitHooksDir = path.join(process.cwd(), '.git', 'hooks');
-if (fs.existsSync(gitHooksDir)) {
-  const preCommitPath = path.join(gitHooksDir, 'pre-commit');
-  fs.writeFileSync(preCommitPath, '#!/bin/sh\nnode verify-governance.mjs\n', { encoding: 'utf8', mode: 0o755 });
+export function mirrorSkillsForClaude(root = process.cwd()) {
+  const agentsSkillsDir = path.join(root, '.agents', 'skills');
+  const claudeSkillsDir = path.join(root, '.claude', 'skills');
+  fs.mkdirSync(claudeSkillsDir, { recursive: true });
+
+  const candidates = new Set(BUNDLED_SKILLS);
+  if (fs.existsSync(agentsSkillsDir)) {
+    for (const entry of fs.readdirSync(agentsSkillsDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) candidates.add(entry.name);
+    }
+  }
+
+  let mirrored = 0;
+  for (const skill of candidates) {
+    const src = path.join(agentsSkillsDir, skill);
+    if (!fs.existsSync(src)) continue;
+    copyDirContents(src, path.join(claudeSkillsDir, skill));
+    mirrored++;
+  }
+  return mirrored;
+}
+
+export function cleanProvisionedSkills(root = process.cwd()) {
+  const bundled = new Set(BUNDLED_SKILLS);
+  const removed = [];
+  const agentsSkillsDir = path.join(root, '.agents', 'skills');
+  if (fs.existsSync(agentsSkillsDir)) {
+    for (const entry of fs.readdirSync(agentsSkillsDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !bundled.has(entry.name)) {
+        fs.rmSync(path.join(agentsSkillsDir, entry.name), { recursive: true, force: true });
+        removed.push(`.agents/skills/${entry.name}`);
+      }
+    }
+  }
+  for (const mirrorDir of ['.claude/skills', '.cursor/skills']) {
+    const full = path.join(root, mirrorDir);
+    if (fs.existsSync(full)) {
+      fs.rmSync(full, { recursive: true, force: true });
+      removed.push(mirrorDir);
+    }
+  }
+  return removed;
+}
+
+function installPreCommitHook(root) {
+  const hooksRes = runCommandQuiet('git', ['rev-parse', '--git-path', 'hooks'], root);
+  if (!hooksRes.ok || !hooksRes.stdout) return false;
+  const hooksDir = path.resolve(root, hooksRes.stdout);
+  fs.mkdirSync(hooksDir, { recursive: true });
+  const preCommitPath = path.join(hooksDir, 'pre-commit');
+  if (!fs.existsSync(preCommitPath)) {
+    fs.writeFileSync(preCommitPath, '#!/bin/sh\nnode verify-governance.mjs\n', { encoding: 'utf8', mode: 0o755 });
+  } else {
+    const existing = fs.readFileSync(preCommitPath, 'utf8');
+    if (!/\bverify-governance\.mjs\b/.test(existing)) {
+      const sep = existing.endsWith('\n') || existing.length === 0 ? '' : '\n';
+      fs.writeFileSync(preCommitPath, `${existing}${sep}node verify-governance.mjs\n`, 'utf8');
+    }
+  }
   try {
     fs.chmodSync(preCommitPath, 0o755);
-  } catch {
-    // chmod is a no-op on Windows NTFS
-  }
-  console.log('✅ Activated Git pre-commit hook (.git/hooks/pre-commit -> node verify-governance.mjs)');
+  } catch { /* chmod is a no-op on Windows NTFS */ }
+  return true;
 }
 
-function mirrorBundledSkills() {
-  for (const hostRoot of ['.cursor/skills', '.claude/skills']) {
-    const destBase = path.join(process.cwd(), hostRoot);
-    if (!fs.existsSync(destBase)) continue;
-    for (const skill of BUNDLED_SKILLS) {
-      const src = path.join(process.cwd(), '.agents', 'skills', skill);
-      const dst = path.join(destBase, skill);
-      if (fs.existsSync(src)) fs.cpSync(src, dst, { recursive: true, force: true });
+function ensureEnvFiles(root) {
+  const envExample = path.join(root, '.env.example');
+  const envFile = path.join(root, '.env');
+  const created = [];
+  if (!fs.existsSync(envExample)) {
+    fs.writeFileSync(envExample, ENV_TEMPLATE, 'utf8');
+    created.push('.env.example');
+  }
+  if (!fs.existsSync(envFile)) {
+    fs.writeFileSync(envFile, ENV_TEMPLATE, 'utf8');
+    created.push('.env');
+  }
+  return created;
+}
+
+function invokeSkillsCli(root, cliArgs) {
+  const npxStdio = path.join(root, '.agents', 'mcp', 'npx-stdio.mjs');
+  execFileSync(process.execPath, [npxStdio, '-y', 'skills@1.10.1', ...cliArgs], { cwd: root, stdio: 'inherit', windowsHide: true });
+}
+
+function provisionExternalSkills(root, { update, strict }) {
+  fs.mkdirSync(path.join(root, '.claude', 'skills'), { recursive: true });
+  const sources = [
+    ['miqdadbadjuber/anti-slop', '--skill', '*'],
+    ['trailofbits/skills', ...TOB_SKILLS.flatMap((s) => ['--skill', s])],
+    ['anthropics/skills', '--skill', 'frontend-design', '--skill', 'mcp-builder'],
+    ['SolidStateNetwork/ux.md', '--skill', 'ux-md-generator'],
+  ];
+
+  try {
+    if (update) {
+      for (const [repo, ...skillArgs] of sources) {
+        invokeSkillsCli(root, ['add', repo, ...skillArgs, '--copy', '-y', '-a', 'universal', '-a', 'claude-code']);
+      }
+    } else {
+      invokeSkillsCli(root, ['install', '--frozen-lockfile', '-a', 'universal', '-a', 'claude-code']);
     }
-    console.log(`✅ Mirrored bundled skills into ${hostRoot}/`);
+    return true;
+  } catch (err) {
+    if (strict) throw err;
+    console.warn(`⚠️  External skill provisioning failed: ${err.message}`);
+    return false;
   }
 }
 
-function cleanupDesignMdRootCopies() {
-  for (const rootDir of DMDG_ROOTS) {
-    const skillDir = path.join(process.cwd(), rootDir, 'skills', 'design-md-generator');
-    if (!fs.existsSync(skillDir)) continue;
-    for (const item of DMDG_UNWANTED) {
-      const target = path.join(skillDir, item);
-      if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
-    }
+export function runDoctor(root = process.cwd()) {
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  const git = runCommandQuiet('git', ['--version'], root);
+  const gh = runCommandQuiet('gh', ['--version'], root);
+  let browserPath = null;
+  try { browserPath = findChrome(); } catch { browserPath = null; }
+
+  const invalidJson = [];
+  for (const rel of JSON_CONFIGS) {
+    const full = path.join(root, rel);
+    if (!fs.existsSync(full)) { invalidJson.push(`${rel} (missing)`); continue; }
+    try { JSON.parse(fs.readFileSync(full, 'utf8')); } catch (err) { invalidJson.push(`${rel} (${err.message})`); }
   }
+
+  const claudeDir = path.join(root, '.claude', 'skills');
+  const claudeParity = fs.existsSync(claudeDir) && BUNDLED_SKILLS.every((s) => fs.existsSync(path.join(claudeDir, s, 'SKILL.md')));
+  return {
+    ok: nodeMajor >= 22 && git.ok && invalidJson.length === 0,
+    nodeVersion: process.versions.node,
+    git: git.ok ? git.stdout : 'missing',
+    gh: gh.ok ? gh.stdout.split(/\r?\n/)[0] : 'not installed',
+    browser: browserPath || 'not detected',
+    invalidJson,
+    claudeParity,
+  };
 }
 
-if (!skipTools) {
-  console.log('\n📦 Installing/updating local AI workflow tools (use --skip-tools to bypass, --update to refresh)...');
-
-  try {
-    console.log('⏳ [1/6] Installing Anti-Slop (7 skills) & setting default mode ("during")...');
-    execSync(`${npxCmd} -y skills add miqdadbadjuber/anti-slop --skill "*" --copy -y`, { stdio: 'inherit' });
-    execSync(`${npxCmd} -y antislop-ai --mode during`, { stdio: 'inherit' });
-    console.log('✅ Anti-Slop skills installed and configured to "during" mode.');
-  } catch {
-    console.warn('⚠️  Anti-Slop auto-install skipped/failed. Run manually: npx skills add miqdadbadjuber/anti-slop --skill "*" --copy -y && npx antislop-ai --mode during');
+export function runInit(opts = {}) {
+  const root = path.resolve(opts.root || process.cwd());
+  if (opts.clean) {
+    const removed = cleanProvisionedSkills(root);
+    return { mode: 'clean', removed };
   }
+  if (opts.doctor) return { mode: 'doctor', report: runDoctor(root) };
 
-  try {
-    console.log('\n⏳ [2/6] Installing Superpowers engineering skills (debugging, TDD, verification)...');
-    execSync(
-      `${npxCmd} -y skills add obra/superpowers --skill systematic-debugging --skill verification-before-completion --skill test-driven-development --copy -y`,
-      { stdio: 'inherit' }
-    );
-    console.log('✅ Superpowers engineering skills installed.');
-  } catch {
-    console.warn('⚠️  Superpowers auto-install skipped/failed. Run manually: npx skills add obra/superpowers --skill systematic-debugging --skill verification-before-completion --skill test-driven-development --copy -y');
+  const createdEnv = ensureEnvFiles(root);
+  const hookInstalled = installPreCommitHook(root);
+  let provisioned = false;
+  if (!opts.skipTools) {
+    provisioned = provisionExternalSkills(root, { update: Boolean(opts.update), strict: Boolean(opts.strict) });
   }
-
-  try {
-    console.log('\n⏳ [3/6] Installing Trail of Bits security skills (sharp-edges, differential-review, supply-chain-risk-auditor)...');
-    execSync(
-      `${npxCmd} -y skills add trailofbits/skills --skill sharp-edges --skill differential-review --skill supply-chain-risk-auditor --copy -y`,
-      { stdio: 'inherit' }
-    );
-    console.log('✅ Trail of Bits security skills installed.');
-  } catch {
-    console.warn('⚠️  Trail of Bits security skills skipped/failed. Run manually: npx skills add trailofbits/skills --skill sharp-edges --skill differential-review --skill supply-chain-risk-auditor --copy -y');
-  }
-
-  try {
-    console.log('\n⏳ [4/6] Installing Beautify-GitHub-README & Anthropic Frontend-Design skills...');
-    execSync(`${npxCmd} -y skills add oil-oil/beautify-github-readme --skill beautify-github-readme --copy -y`, { stdio: 'inherit' });
-    execSync(`${npxCmd} -y skills add anthropics/skills --skill frontend-design --copy -y`, { stdio: 'inherit' });
-    console.log('✅ Beautify-GitHub-README & Anthropic Frontend-Design skills installed.');
-  } catch {
-    console.warn('⚠️  README / Frontend-Design skills skipped/failed. Run manually: npx skills add oil-oil/beautify-github-readme --skill beautify-github-readme --copy -y && npx skills add anthropics/skills --skill frontend-design --copy -y');
-  }
-
-  try {
-    console.log('\n⏳ [5/6] Installing Design-MD-Generator v2 & UX-MD-Generator v1 skills (DESIGN.md & UX.md)...');
-    execSync(`${npxCmd} -y skills add jasonhnd/design-md-generator --skill design-md-generator --copy -y`, { stdio: 'inherit' });
-    cleanupDesignMdRootCopies();
-    execSync(`${npxCmd} -y skills add SolidStateNetwork/ux.md --skill ux-md-generator --copy -y`, { stdio: 'inherit' });
-    console.log('✅ Design-MD-Generator v2 & UX-MD-Generator v1 skills installed.');
-  } catch {
-    console.warn('⚠️  Design/UX skill auto-install skipped/failed. Run manually: npx skills add jasonhnd/design-md-generator --skill design-md-generator --copy -y && npx skills add SolidStateNetwork/ux.md --skill ux-md-generator --copy -y');
-  }
-
-  if (!isUpdate) {
-    try {
-      console.log('\n⏳ [6/6] Initializing Claude Task Master locally...');
-      execSync(`${npxCmd} -y task-master-ai init -y`, { stdio: 'inherit' });
-      console.log('✅ Claude Task Master initialized.');
-    } catch {
-      console.warn('⚠️  Task Master auto-init skipped/failed. Run manually: npx -y task-master-ai init');
-    }
-  }
-} else {
-  console.log('\n⏭️  Skipped external tools installation (--skip-tools).');
+  const mirrored = mirrorSkillsForClaude(root);
+  return { mode: 'init', createdEnv, hookInstalled, provisioned, mirrored };
 }
 
-mirrorBundledSkills();
+function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(USAGE);
+    return;
+  }
+  const opts = {
+    root: process.cwd(),
+    skipTools: argv.includes('--skip-tools'),
+    update: argv.includes('--update'),
+    clean: argv.includes('--clean'),
+    doctor: argv.includes('--doctor'),
+    strict: argv.includes('--strict') || process.env.CI === 'true',
+  };
+  const projectName = path.basename(opts.root);
+  console.log(`🚀 AI Project Blueprint (${projectName}) on ${os.platform()} (${os.arch()})`);
+  const res = runInit(opts);
+  if (res.mode === 'doctor') {
+    console.log(JSON.stringify(res.report, null, 2));
+    if (!res.report.ok) process.exit(1);
+    return;
+  }
+  if (res.mode === 'clean') {
+    console.log(`🧹 Cleaned ${res.removed.length} provisioned item(s): ${res.removed.join(', ') || 'none'}`);
+    return;
+  }
+  console.log(`✅ Ready (env: ${res.createdEnv.join(', ') || 'kept'}, hook: ${res.hookInstalled}, external: ${res.provisioned}, claude mirror: ${res.mirrored} skills)`);
+}
 
-console.log(`
-✨ Blueprint ready! Multi-Agent entrypoints active:
-   • OpenCode                 -> opencode.json + AGENTS.md + .ai/*.md
-   • Gemini CLI / Antigravity -> GEMINI.md (@AGENTS.md)
-   • ChatGPT / OpenAI Codex   -> AGENTS.md
-   • Claude Code              -> CLAUDE.md
-   • Cursor                   -> .cursor/rules/core-governance.mdc & antislop.mdc
-   • GitHub Copilot           -> .github/copilot-instructions.md
-   • Bundled English Skills   -> .agents/skills/{oil-dev,git-ship,oil-motion-effect,oil-visual-audit}
-   • Anti-Slop Filter (7)     -> .agents/skills/antislop* (mode: "during")
-   • Design & UX Stack        -> design-md-generator v2 (DESIGN.md) + ux-md-generator v1 (UX.md) + frontend-design
-   • Security Guardrails      -> Trail of Bits (sharp-edges, differential-review, supply-chain-risk-auditor)
-   • Superpowers Discipline   -> systematic-debugging, TDD & verification-before-completion
-   • README Auto-Skill        -> .agents/skills/beautify-github-readme (auto-loaded on README edits)
-   • MCP Servers              -> .mcp.json & opencode.json (Context7 & Task Master)
-
-Next Steps:
-   1. Add your API key(s) in .env (if needed for Task Master; Context7 works without keys).
-   2. Open .ai/01-architecture.md (or type "init" in chat) to define your stack, boundaries, DESIGN.md & UX.md.
-   3. Run "node verify-governance.mjs" anytime to verify repository & blackbox integrity.
-`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { main(); } catch (err) { console.error(`❌ ${err.message}`); process.exit(1); }
+}

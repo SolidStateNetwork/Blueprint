@@ -61,8 +61,10 @@ function probeVercel(url) {
   if (!url) return null;
   const m = url.trim().match(/^https?:\/\/vercel\.com\/[^/]+\/[^/]+\/([A-Za-z0-9_]+)(?:[/?#]|$)/i);
   const ref = m ? (m[1].startsWith('dpl_') ? m[1] : `dpl_${m[1]}`) : (/\.vercel\.app$/i.test(url) ? url : null);
-  if (!ref) return null;
-  const res = runCli('vercel', ['inspect', ref], 15000);
+  if (!ref || !/^[A-Za-z0-9._:/-]+$/.test(ref)) return null;
+  const res = process.platform === 'win32'
+    ? runCli('cmd.exe', ['/d', '/s', '/c', 'vercel.cmd', 'inspect', ref], 15000)
+    : runCli('vercel', ['inspect', ref], 15000);
   if (!res.ok && !res.stdout) return null;
   const clean = `${res.stdout}\n${res.stderr}`.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
   const sm = clean.match(/^\s*status\s+(?:\S+\s+)?(Ready|Error|Canceled|Building|Queued|Initializing)\b/im);
@@ -74,13 +76,17 @@ function isVercelStatus(entry) {
   return entry.name.toLowerCase().includes('vercel') || entry.url.toLowerCase().includes('vercel');
 }
 
+export function encodeRefPath(ref) {
+  return String(ref || '').split('/').map(encodeURIComponent).join('/');
+}
+
 function deleteSameRepoBranch(prData, repo) {
   const head = prData.headRefName || '';
   if (!head || head === prData.baseRefName) return false;
   const owner = repo.split('/')[0]?.toLowerCase();
   const headOwner = prData.headRepositoryOwner?.login?.toLowerCase();
   if (headOwner && owner && headOwner !== owner) return false;
-  return runCli('gh', ['api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${encodeURIComponent(head)}`], 15000).ok;
+  return runCli('gh', ['api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${encodeRefPath(head)}`], 15000).ok;
 }
 
 function emit(payload, code) {
@@ -174,20 +180,36 @@ export async function waitAndMerge(opts) {
   return emit({ status: 'MERGE_NOT_COMPLETED', repository: repo, number: snapshot.number, detail: 'Merge did not settle to MERGED' }, EXIT.INCOMPLETE);
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = { strategy: 'squash', timeout: 900, interval: 15, staleGrace: 30, noMerge: false, dryRun: false };
+  const readVal = (idx, flag) => {
+    const val = argv[idx + 1];
+    if (val === undefined || val.startsWith('--')) throw new Error(`${flag} requires a value`);
+    return val;
+  };
+  const parseNum = (val, flag, allowZero = false) => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || (allowZero ? n < 0 : n <= 0)) {
+      throw new Error(`${flag} must be a ${allowZero ? 'non-negative' : 'positive'} finite number`);
+    }
+    return n;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--pr') opts.pr = argv[++i];
-    else if (a === '--repo') opts.repo = argv[++i];
-    else if (a === '--strategy') opts.strategy = argv[++i];
-    else if (a === '--timeout') opts.timeout = Number(argv[++i]);
-    else if (a === '--interval') opts.interval = Number(argv[++i]);
-    else if (a === '--stale-grace') opts.staleGrace = Number(argv[++i]);
+    if (a === '--pr') opts.pr = readVal(i++, a);
+    else if (a === '--repo') opts.repo = readVal(i++, a);
+    else if (a === '--strategy') {
+      const s = readVal(i++, a);
+      if (!['squash', 'merge', 'rebase'].includes(s)) throw new Error(`Invalid strategy "${s}". Use squash, merge, or rebase`);
+      opts.strategy = s;
+    } else if (a === '--timeout') opts.timeout = parseNum(readVal(i++, a), a);
+    else if (a === '--interval') opts.interval = parseNum(readVal(i++, a), a);
+    else if (a === '--stale-grace') opts.staleGrace = parseNum(readVal(i++, a), a, true);
     else if (a === '--no-merge') opts.noMerge = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--json') continue;
-    else if (!a.startsWith('-') && !opts.pr) opts.pr = a;
+    else if (a.startsWith('-')) throw new Error(`Unknown option: ${a}`);
+    else if (!opts.pr) opts.pr = a;
   }
   return opts;
 }

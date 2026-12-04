@@ -132,6 +132,8 @@ export function collectReviewContext({ workspace = '.', base = null, staged = fa
   const files = Object.keys(parsed).sort().map((rel) => ({
     path: rel,
     ...parsed[rel],
+    hunk_count: parsed[rel].hunks.length,
+    hunks_truncated: parsed[rel].hunks.length > 15,
     hunks: parsed[rel].hunks.slice(0, 15),
     total_lines: fs.existsSync(path.join(root, rel)) ? countLines(path.join(root, rel)) : 0,
   }));
@@ -167,18 +169,27 @@ export function collectReviewContext({ workspace = '.', base = null, staged = fa
   };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = { workspace: '.', allow: [], staged: false, includeUntracked: true, asJson: false, strict: false, fileLimit: 300 };
+  const readVal = (idx, flag) => {
+    const val = argv[idx + 1];
+    if (val === undefined || val.startsWith('--')) throw new Error(`${flag} requires a value`);
+    return val;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--base') opts.base = argv[++i];
-    else if (a === '--workspace') opts.workspace = argv[++i];
+    if (a === '--base') opts.base = readVal(i++, a);
+    else if (a === '--workspace') opts.workspace = readVal(i++, a);
     else if (a === '--staged') opts.staged = true;
     else if (a === '--no-untracked') opts.includeUntracked = false;
-    else if (a === '--allow') opts.allow.push(...argv[++i].split(',').map((s) => s.trim()).filter(Boolean));
-    else if (a === '--file-limit') opts.fileLimit = Number(argv[++i]);
-    else if (a === '--json') opts.asJson = true;
+    else if (a === '--allow') opts.allow.push(...readVal(i++, a).split(',').map((s) => s.trim()).filter(Boolean));
+    else if (a === '--file-limit') {
+      const n = Number(readVal(i++, a));
+      if (!Number.isFinite(n) || n <= 0) throw new Error('--file-limit must be a positive number');
+      opts.fileLimit = n;
+    } else if (a === '--json') opts.asJson = true;
     else if (a === '--strict') opts.strict = true;
+    else if (a.startsWith('-')) throw new Error(`Unknown option: ${a}`);
   }
   return opts;
 }

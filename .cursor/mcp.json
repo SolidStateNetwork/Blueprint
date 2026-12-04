@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "context7": {
+      "command": "node",
+      "args": [
+        ".agents/mcp/npx-stdio.mjs",
+        "-y",
+        "@upstash/context7-mcp@4.9.4"
+      ]
+    }
+  }
+}

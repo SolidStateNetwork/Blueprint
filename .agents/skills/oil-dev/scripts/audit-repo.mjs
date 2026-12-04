@@ -43,7 +43,9 @@ export function checkMarkdownLinks(root, relDocs) {
       for (const m of scrubbed.matchAll(LINK_RE)) {
         const raw = m[1].trim().split(/\s+/)[0].replace(/^<|>$/g, '');
         if (!raw || /^(?:#|https?:|mailto:|tel:|file:|sidecar:|conversation:|data:)/i.test(raw)) continue;
-        const clean = decodeURIComponent(raw.split('#')[0].split('?')[0]);
+        const stripped = raw.split('#')[0].split('?')[0];
+        let clean = stripped;
+        try { clean = decodeURIComponent(stripped); } catch { /* leave malformed % sequences un-decoded */ }
         if (!clean || /[*{}<>$]/.test(clean)) continue;
         const target = path.resolve(path.dirname(full), clean);
         if (!fs.existsSync(target)) broken.push({ path: rel, line: i + 1, target: clean });
@@ -132,7 +134,7 @@ export function auditRepo(workspace = '.', { includeBoard = false } = {}) {
   const brokenLinks = checkMarkdownLinks(root, docs);
   const ciSteps = collectCiRunSteps(root, 30);
   const testDirs = findTestDirs(root);
-  const orphanTestDirs = testDirs.filter((dir) => !ciSteps.some((step) => step.toLowerCase().includes(dir.toLowerCase()) || /\b(test|vitest|pytest|jest)\b/i.test(step)));
+  const orphanTestDirs = testDirs.filter((dir) => !ciSteps.some((step) => step.toLowerCase().includes(dir.toLowerCase()) || /\b(test|vitest|pytest|jest|mocha|playwright|cypress)\b/i.test(step)));
 
   const srcTs = fs.existsSync(path.join(root, 'src')) ? getLastCommitTs(root, 'src') : null;
   const readmeTs = getLastCommitTs(root, 'README.md');
