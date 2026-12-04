@@ -4,4 +4,4 @@ Follow all instructions, constraints, and post-task protocols defined in `AGENTS
 
 - Read `AGENTS.md` and `.ai/` before making any code edits.
 - Never bypass `.ai/02-blackbox-rules.md`.
-- Always update `.ai/03-roadmap.md` and `.ai/04-decisions.md` upon completing a task.
+- When working inside an initialized target project (not the raw `Blueprint` template repository itself), update `.ai/03-roadmap.md` and `.ai/04-decisions.md` upon completing a task.

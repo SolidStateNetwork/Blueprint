@@ -10,6 +10,10 @@ const isWindows = os.platform() === 'win32';
 const npxCmd = isWindows ? 'npx.cmd' : 'npx';
 const projectName = path.basename(process.cwd());
 
+const BUNDLED_SKILLS = ['oil-dev', 'git-ship', 'oil-motion-effect', 'oil-visual-audit'];
+const DMDG_ROOTS = ['.agents', '.cursor', '.claude', '.gemini', '.opencode', '.codex'];
+const DMDG_UNWANTED = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules', '.windsurfrules', '.github', 'examples'];
+
 console.log(`🚀 ${isUpdate ? 'Updating' : 'Initializing'} AI Project Blueprint (${projectName}) on ${os.platform()} (${os.arch()})...`);
 
 const archFile = path.join(process.cwd(), '.ai', '01-architecture.md');
@@ -49,8 +53,7 @@ if (!fs.existsSync('.env')) {
 const gitHooksDir = path.join(process.cwd(), '.git', 'hooks');
 if (fs.existsSync(gitHooksDir)) {
   const preCommitPath = path.join(gitHooksDir, 'pre-commit');
-  const hookScript = '#!/bin/sh\nnode verify-governance.mjs\n';
-  fs.writeFileSync(preCommitPath, hookScript, { encoding: 'utf8', mode: 0o755 });
+  fs.writeFileSync(preCommitPath, '#!/bin/sh\nnode verify-governance.mjs\n', { encoding: 'utf8', mode: 0o755 });
   try {
     fs.chmodSync(preCommitPath, 0o755);
   } catch {
@@ -59,124 +62,97 @@ if (fs.existsSync(gitHooksDir)) {
   console.log('✅ Activated Git pre-commit hook (.git/hooks/pre-commit -> node verify-governance.mjs)');
 }
 
+function mirrorBundledSkills() {
+  for (const hostRoot of ['.cursor/skills', '.claude/skills']) {
+    const destBase = path.join(process.cwd(), hostRoot);
+    if (!fs.existsSync(destBase)) continue;
+    for (const skill of BUNDLED_SKILLS) {
+      const src = path.join(process.cwd(), '.agents', 'skills', skill);
+      const dst = path.join(destBase, skill);
+      if (fs.existsSync(src)) fs.cpSync(src, dst, { recursive: true, force: true });
+    }
+    console.log(`✅ Mirrored bundled skills into ${hostRoot}/`);
+  }
+}
+
+function cleanupDesignMdRootCopies() {
+  for (const rootDir of DMDG_ROOTS) {
+    const skillDir = path.join(process.cwd(), rootDir, 'skills', 'design-md-generator');
+    if (!fs.existsSync(skillDir)) continue;
+    for (const item of DMDG_UNWANTED) {
+      const target = path.join(skillDir, item);
+      if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
+    }
+  }
+}
+
 if (!skipTools) {
   console.log('\n📦 Installing/updating local AI workflow tools (use --skip-tools to bypass, --update to refresh)...');
 
   try {
-    console.log('⏳ [1/7] Installing latest BMAD-METHOD skills locally...');
-    execSync(`${npxCmd} -y skills add bmad-code-org/BMAD-METHOD --skill "*" --copy -y`, {
-      stdio: 'inherit'
-    });
-    console.log('✅ BMAD-METHOD skills installed.');
-  } catch (err) {
-    console.warn('⚠️  BMAD-METHOD auto-install skipped/failed. Run manually: npx skills add bmad-code-org/BMAD-METHOD --skill "*" --copy -y');
-  }
-
-  try {
-    console.log('\n⏳ [2/7] Installing Anti-Slop skills & setting default mode ("during")...');
-    execSync(`${npxCmd} -y skills add miqdadbadjuber/anti-slop --skill "*" --copy -y`, {
-      stdio: 'inherit'
-    });
-    if (isUpdate) {
-      execSync(`${npxCmd} -y antislop-ai --update`, { stdio: 'inherit' });
-    }
-    execSync(`${npxCmd} -y antislop-ai --mode during`, {
-      stdio: 'inherit'
-    });
+    console.log('⏳ [1/6] Installing Anti-Slop (7 skills) & setting default mode ("during")...');
+    execSync(`${npxCmd} -y skills add miqdadbadjuber/anti-slop --skill "*" --copy -y`, { stdio: 'inherit' });
+    execSync(`${npxCmd} -y antislop-ai --mode during`, { stdio: 'inherit' });
     console.log('✅ Anti-Slop skills installed and configured to "during" mode.');
-  } catch (err) {
+  } catch {
     console.warn('⚠️  Anti-Slop auto-install skipped/failed. Run manually: npx skills add miqdadbadjuber/anti-slop --skill "*" --copy -y && npx antislop-ai --mode during');
   }
 
   try {
-    console.log('\n⏳ [3/7] Installing universal Superpowers engineering skills (debugging, TDD, verification)...');
+    console.log('\n⏳ [2/6] Installing Superpowers engineering skills (debugging, TDD, verification)...');
     execSync(
       `${npxCmd} -y skills add obra/superpowers --skill systematic-debugging --skill verification-before-completion --skill test-driven-development --copy -y`,
       { stdio: 'inherit' }
     );
     console.log('✅ Superpowers engineering skills installed.');
-  } catch (err) {
+  } catch {
     console.warn('⚠️  Superpowers auto-install skipped/failed. Run manually: npx skills add obra/superpowers --skill systematic-debugging --skill verification-before-completion --skill test-driven-development --copy -y');
   }
 
   try {
-    console.log('\n⏳ [4/7] Installing Trail of Bits security skills (sharp-edges, differential-review, supply-chain-risk-auditor)...');
+    console.log('\n⏳ [3/6] Installing Trail of Bits security skills (sharp-edges, differential-review, supply-chain-risk-auditor)...');
     execSync(
       `${npxCmd} -y skills add trailofbits/skills --skill sharp-edges --skill differential-review --skill supply-chain-risk-auditor --copy -y`,
       { stdio: 'inherit' }
     );
     console.log('✅ Trail of Bits security skills installed.');
-  } catch (err) {
+  } catch {
     console.warn('⚠️  Trail of Bits security skills skipped/failed. Run manually: npx skills add trailofbits/skills --skill sharp-edges --skill differential-review --skill supply-chain-risk-auditor --copy -y');
   }
 
   try {
-    console.log('\n⏳ [5/7] Installing Beautify-GitHub-README & Anthropic Frontend-Design skills...');
-    execSync(
-      `${npxCmd} -y skills add oil-oil/beautify-github-readme --skill beautify-github-readme --copy -y`,
-      { stdio: 'inherit' }
-    );
-    execSync(
-      `${npxCmd} -y skills add anthropics/skills --skill frontend-design --copy -y`,
-      { stdio: 'inherit' }
-    );
+    console.log('\n⏳ [4/6] Installing Beautify-GitHub-README & Anthropic Frontend-Design skills...');
+    execSync(`${npxCmd} -y skills add oil-oil/beautify-github-readme --skill beautify-github-readme --copy -y`, { stdio: 'inherit' });
+    execSync(`${npxCmd} -y skills add anthropics/skills --skill frontend-design --copy -y`, { stdio: 'inherit' });
     console.log('✅ Beautify-GitHub-README & Anthropic Frontend-Design skills installed.');
-  } catch (err) {
+  } catch {
     console.warn('⚠️  README / Frontend-Design skills skipped/failed. Run manually: npx skills add oil-oil/beautify-github-readme --skill beautify-github-readme --copy -y && npx skills add anthropics/skills --skill frontend-design --copy -y');
   }
 
   try {
-    console.log('\n⏳ [6/7] Installing Design-MD-Generator v2 & UX-MD-Generator v1 skills (DESIGN.md & UX.md)...');
-    execSync(
-      `${npxCmd} -y skills add jasonhnd/design-md-generator --skill design-md-generator --copy -y`,
-      { stdio: 'inherit' }
-    );
-    const dmdgDirs = [
-      path.join(process.cwd(), '.agents', 'skills', 'design-md-generator'),
-      path.join(process.cwd(), '.cursor', 'skills', 'design-md-generator'),
-      path.join(process.cwd(), '.claude', 'skills', 'design-md-generator')
-    ];
-    const unwantedItems = [
-      'AGENTS.md',
-      'CLAUDE.md',
-      'GEMINI.md',
-      '.cursorrules',
-      '.windsurfrules',
-      '.github',
-      'examples'
-    ];
-    for (const dir of dmdgDirs) {
-      if (!fs.existsSync(dir)) continue;
-      for (const item of unwantedItems) {
-        const target = path.join(dir, item);
-        if (fs.existsSync(target)) {
-          fs.rmSync(target, { recursive: true, force: true });
-        }
-      }
-    }
-    execSync(
-      `${npxCmd} -y skills add SolidStateNetwork/ux.md --skill ux-md-generator --copy -y`,
-      { stdio: 'inherit' }
-    );
+    console.log('\n⏳ [5/6] Installing Design-MD-Generator v2 & UX-MD-Generator v1 skills (DESIGN.md & UX.md)...');
+    execSync(`${npxCmd} -y skills add jasonhnd/design-md-generator --skill design-md-generator --copy -y`, { stdio: 'inherit' });
+    cleanupDesignMdRootCopies();
+    execSync(`${npxCmd} -y skills add SolidStateNetwork/ux.md --skill ux-md-generator --copy -y`, { stdio: 'inherit' });
     console.log('✅ Design-MD-Generator v2 & UX-MD-Generator v1 skills installed.');
-  } catch (err) {
+  } catch {
     console.warn('⚠️  Design/UX skill auto-install skipped/failed. Run manually: npx skills add jasonhnd/design-md-generator --skill design-md-generator --copy -y && npx skills add SolidStateNetwork/ux.md --skill ux-md-generator --copy -y');
   }
 
   if (!isUpdate) {
     try {
-      console.log('\n⏳ [7/7] Initializing Claude Task Master locally...');
-      execSync(`${npxCmd} -y task-master-ai init -y`, {
-        stdio: 'inherit'
-      });
+      console.log('\n⏳ [6/6] Initializing Claude Task Master locally...');
+      execSync(`${npxCmd} -y task-master-ai init -y`, { stdio: 'inherit' });
       console.log('✅ Claude Task Master initialized.');
-    } catch (err) {
+    } catch {
       console.warn('⚠️  Task Master auto-init skipped/failed. Run manually: npx -y task-master-ai init');
     }
   }
 } else {
   console.log('\n⏭️  Skipped external tools installation (--skip-tools).');
 }
+
+mirrorBundledSkills();
 
 console.log(`
 ✨ Blueprint ready! Multi-Agent entrypoints active:
@@ -185,8 +161,9 @@ console.log(`
    • ChatGPT / OpenAI Codex   -> AGENTS.md
    • Claude Code              -> CLAUDE.md
    • Cursor                   -> .cursor/rules/core-governance.mdc & antislop.mdc
-   • GitHub Copilot          -> .github/copilot-instructions.md
-   • Anti-Slop Filter         -> .agents/skills/antislop* (mode: "during")
+   • GitHub Copilot           -> .github/copilot-instructions.md
+   • Bundled English Skills   -> .agents/skills/{oil-dev,git-ship,oil-motion-effect,oil-visual-audit}
+   • Anti-Slop Filter (7)     -> .agents/skills/antislop* (mode: "during")
    • Design & UX Stack        -> design-md-generator v2 (DESIGN.md) + ux-md-generator v1 (UX.md) + frontend-design
    • Security Guardrails      -> Trail of Bits (sharp-edges, differential-review, supply-chain-risk-auditor)
    • Superpowers Discipline   -> systematic-debugging, TDD & verification-before-completion
