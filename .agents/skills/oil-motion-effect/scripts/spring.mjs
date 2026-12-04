@@ -22,6 +22,9 @@ export const FORMATS = [
 const SETTLE = 0.005;
 
 export function fromPhysics({ stiffness, damping, mass = 1 }) {
+  if (!Number.isFinite(stiffness) || stiffness <= 0) throw new Error('stiffness must be > 0');
+  if (!Number.isFinite(mass) || mass <= 0) throw new Error('mass must be > 0');
+  if (!Number.isFinite(damping) || damping < 0) throw new Error('damping must be >= 0');
   const omega = Math.sqrt(stiffness / mass);
   const zeta = damping / (2 * Math.sqrt(stiffness * mass));
   return { response: (2 * Math.PI) / omega, bounce: Math.max(0, 1 - zeta) };
@@ -69,8 +72,9 @@ const gsapPath = (pts) => pts.map((y, i) => `${i === 0 ? 'M' : 'L'}${Number((i /
 
 export function formatSpring(s, format = 'css', name = 'custom') {
   if (!FORMATS.includes(format)) throw new Error(`Unknown format "${format}". Choose: ${FORMATS.join(', ')}`);
+  const safeName = String(name || '').trim() || 'custom';
   const durSec = Number((s.durationMs / 1000).toFixed(3));
-  const cap = name[0].toUpperCase() + name.slice(1);
+  const cap = safeName[0].toUpperCase() + safeName.slice(1);
   const path = gsapPath(s.points);
   const map = {
     css: {
@@ -79,14 +83,14 @@ export function formatSpring(s, format = 'css', name = 'custom') {
       duration: `${s.durationMs}ms`,
     },
     tailwind: {
-      code: `/* Tailwind v4 */\n@theme {\n  --ease-spring-${name}: ${s.linear};\n}\n/* Usage: class="transition-[transform,opacity] ease-spring-${name} duration-[${s.durationMs}ms]" */\n\n// Tailwind v3\ntransitionTimingFunction: { "spring-${name}": "${s.linear}" }`,
-      themeVar: `--ease-spring-${name}`,
-      utility: `ease-spring-${name} duration-[${s.durationMs}ms]`,
+      code: `/* Tailwind v4 */\n@theme {\n  --ease-spring-${safeName}: ${s.linear};\n}\n/* Usage: class="transition-[transform,opacity] ease-spring-${safeName} duration-[${s.durationMs}ms]" */\n\n// Tailwind v3\ntransitionTimingFunction: { "spring-${safeName}": "${s.linear}" }`,
+      themeVar: `--ease-spring-${safeName}`,
+      utility: `ease-spring-${safeName} duration-[${s.durationMs}ms]`,
     },
     motion: { code: `{ type: "spring", stiffness: ${s.stiffness}, damping: ${s.damping}, mass: 1 }`, type: 'spring', stiffness: s.stiffness, damping: s.damping, mass: 1 },
     'react-spring': { code: `{ tension: ${s.stiffness}, friction: ${s.damping}, mass: 1 }`, tension: s.stiffness, friction: s.damping, mass: 1 },
     reanimated: { code: `withSpring(v, { stiffness: ${s.stiffness}, damping: ${s.damping}, mass: 1 })`, fn: 'withSpring' },
-    gsap: { code: `const spring${cap}Points = [${s.points.join(', ')}];\nCustomEase.create("spring-${name}", "${path}");\ngsap.to(target, { x: 100, duration: ${durSec}, ease: "spring-${name}" });`, svgPath: path, duration: durSec },
+    gsap: { code: `const spring${cap}Points = [${s.points.join(', ')}];\nCustomEase.create("spring-${safeName}", "${path}");\ngsap.to(target, { x: 100, duration: ${durSec}, ease: "spring-${safeName}" });`, svgPath: path, duration: durSec },
     swiftui: { code: `.spring(duration: ${s.response}, bounce: ${s.bounce})`, duration: s.response, bounce: s.bounce },
     uikit: { code: `let timing = UISpringTimingParameters(dampingRatio: ${s.dampingRatio}, initialVelocity: .zero)\nlet animator = UIViewPropertyAnimator(duration: ${s.response}, timingParameters: timing)` },
     compose: { code: `spring(dampingRatio = ${s.dampingRatio}f, stiffness = ${s.stiffness}f)` },

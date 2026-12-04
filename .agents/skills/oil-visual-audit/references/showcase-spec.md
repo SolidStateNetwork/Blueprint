@@ -27,7 +27,7 @@ Pass a JSON file or array of card objects to `visual-audit.mjs --showcase <spec.
   "title": "Zero-Dependency Governance",
   "subtitle": "Deterministic pre-commit validation and cross-platform skill verification.",
   "bullets": [
-    "Node.js 20+ ESM core",
+    "Node.js 22+ ESM core",
     "Windows, Linux, and macOS verified",
     "100% English templates"
   ]

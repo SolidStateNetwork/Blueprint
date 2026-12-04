@@ -11,6 +11,7 @@ desktop.ini
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
+!.vscode/mcp.json
 
 # Dependencies & Build Artifacts
 node_modules/
@@ -19,9 +20,19 @@ build/
 .venv/
 __pycache__/
 *.pyc
+shots/
 
-# AI Tooling Temporary Caches (keep tracked specs/tasks, ignore local logs)
-_bmad-output/
-.taskmaster/logs/
+# Provisioned External Skills & Agent Mirrors (keep bundled skills tracked)
+.agents/skills/*
+!.agents/skills/oil-dev/
+!.agents/skills/git-ship/
+!.agents/skills/oil-motion-effect/
+!.agents/skills/oil-visual-audit/
+!.agents/skills/design-md/
+!.agents/skills/readme-craft/
+.claude/skills/
+.cursor/skills/
+
+# AI Tooling Temporary Caches
 anti-slop/
 .antislop-pixel/

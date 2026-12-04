@@ -1,20 +1,20 @@
 ---
-description: Always-on antislop pointer for Cursor sessions. Loads the matching skills and default "during" usage mode.
+description: Always-on antislop pointer for Cursor sessions. Resolves installed skills with a project-safe "during" fallback.
 globs: ["**/*"]
 alwaysApply: true
 ---
 
 <EXTREMELY_IMPORTANT>
-You use antislop (Anti Slop: Rules for AI Coding Agents). It is a filter, not a style guide: it stops generic AI slop in generated UI, copy, and code, without prescribing aesthetics.
+You use antislop (Anti Slop: Rules for AI Coding Agents) as a filter for generated UI, copy, accessibility, responsive layout, and code comments.
 
-For UI, copy, people, mobile layout, code comments, or pixel-reference work, load the matching antislop skill before starting (installed via `node init-project.mjs`):
-- Core filter, always on: `.agents/skills/antislop/SKILL.md`
+When installed via `node init-project.mjs`, load the matching skill before starting UI, copy, a11y, mobile, comment, or pixel-reference work:
+- Core filter: `.agents/skills/antislop/SKILL.md`
 - UI / visual: `.agents/skills/antislop-ui/SKILL.md`
 - Copy & text: `.agents/skills/antislop-copywriting/SKILL.md`
-- People: `.agents/skills/antislop-human/SKILL.md`
+- People / a11y: `.agents/skills/antislop-human/SKILL.md`
 - Mobile / responsive: `.agents/skills/antislop-layoutmobile/SKILL.md`
 - Code comments: `.agents/skills/antislop-code/SKILL.md`
-- Pixel clone or measured design spec: `.agents/skills/antislop-pixel/SKILL.md`
+- Pixel reference: `.agents/skills/antislop-pixel/SKILL.md`
 
-Before starting, follow the core's "Two Usage Modes" section: explicit session instruction first, then global preference (`during` preconfigured by default), then fallback to `during`. For a resolved mode, announce `antislop active: <mode> (session override).` or `antislop active: <mode> (global preference).` once, using the actual mode and source.
+Follow the core skill's "Two Usage Modes" rule: explicit session instruction first, then user preference if configured, otherwise default to `during` mode for the repository.
 </EXTREMELY_IMPORTANT>
