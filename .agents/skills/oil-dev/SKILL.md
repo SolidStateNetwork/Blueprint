@@ -1,6 +1,6 @@
 ---
 name: oil-dev
-description: Read-only repo mapping, proportional L1-L3 planning, TDD, root-cause debugging, diff review, and governance verification. Use when planning refactors, adding features or tests, fixing bugs, or auditing links and branches; do not use for single-line typos or web research.
+description: Read-only repo mapping, L0 discovery and proportional L1-L3 planning, TDD, root-cause debugging, diff review, and governance verification. Use when clarifying ambiguous features, planning refactors, adding features or tests, fixing bugs, or auditing links and branches; do not use for single-line typos or web research.
 license: MIT
 ---
 
@@ -18,8 +18,9 @@ node .agents/skills/oil-dev/scripts/repo-map.mjs [path] [--json]
 
 Scale depth to risk: **Quick** (`repo-map.mjs` + target files), **Medium** (callers, `.ai/01-architecture.md` contracts, existing tests), or **Thorough** (full cross-module data flow and CI checks).
 
-## 2. Plan proportionally (L1 / L2 / L3)
+## 2. Clarify and plan proportionally (L0 / L1 / L2 / L3)
 
+- **L0 (ambiguous or open-ended discovery)**: when requirements, constraints, or module boundaries are underspecified, inspect repo context first, ask 1–3 focused clarifying questions, and compare 2–3 concrete approaches with trade-offs and a recommended default. Once aligned in an initialized target project, record the chosen direction in `.ai/04-decisions.md` before coding (keep `.ai/` untouched in raw `Blueprint`, and skip `L0` when requirements are already unambiguous).
 - **L1 (localized, under 3 files, single module)**: list target files, interface impact, and exact verification command.
 - **L2 (cross-module feature or API addition)**: summarize module boundaries, error paths, test plan, and allowed file scope (`--allow`).
 - **L3 (architectural, schema, or security boundary change)**: record an ADR in `.ai/04-decisions.md`, critique the plan against `.ai/02-blackbox-rules.md`, and lock `do-not-edit` boundaries before editing.
