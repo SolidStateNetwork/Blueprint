@@ -83,10 +83,10 @@ These six zero-dependency Node.js / Markdown skills ship directly inside the rep
 
 | Skill | Included Scripts & References | Purpose in Workflow |
 | :--- | :--- | :--- |
-| **`oil-dev`** | `repo-map.mjs`, `review-helper.mjs`, `audit-repo.mjs`, `shared.mjs`, `workflows-and-simplify.md` | Read-only repo mapping, `L1`–`L3` planning, TDD (`Red -> Green -> Refactor`), root-cause debugging + `git bisect`, diff-scope review, `Simplify` pass, link auditing, and branch board |
+| **`oil-dev`** | `repo-map.mjs`, `review-helper.mjs`, `audit-repo.mjs`, `shared.mjs`, `workflows-and-simplify.md` | Read-only repo mapping, `L0` discovery + `L1`–`L3` planning, TDD (`Red -> Green -> Refactor`), root-cause debugging + `git bisect`, diff-scope review, `Simplify` pass, link auditing, and branch board |
 | **`git-ship`** | `wait-and-merge.mjs` | Rebase onto `main`, PR creation, bounded CI + Vercel status polling, squash merge, and remote/local branch cleanup |
 | **`oil-motion-effect`** | `spring.mjs`, `motion-kit.js`, `patterns-and-stacks.md` | Anti-default motion rules, damped spring solver across 10 web/mobile stacks, and reduced-motion-safe Web Animations helpers |
-| **`oil-visual-audit`** | `chrome-cdp.mjs`, `visual-audit.mjs`, `showcase-spec.md` | Zero-Playwright headless Chrome/Chromium/Edge capture, DOM/overflow/WCAG-contrast auditing over CDP, and `@2x` product showcase card rendering |
+| **`oil-visual-audit`** | `chrome-cdp.mjs`, `visual-audit.mjs`, `seo-audit.mjs`, `showcase-spec.md` | Zero-Playwright headless Chrome/Chromium/Edge capture, DOM/overflow/WCAG-contrast + `--seo` metadata auditing over CDP, and `@2x` product showcase card rendering |
 | **`design-md`** | `SKILL.md`, `references/v2-sections.md` | Clean 17-section `DESIGN.md` v2 token specification with measurable CSS roles and `L1`–`L4` color boundaries |
 | **`readme-craft`** | `SKILL.md` | Repository-fact-verified GitHub `README.md` structuring, Anti-Slop copy rules, and optional showcase card pairing |
 
@@ -110,6 +110,8 @@ Running `node init-project.mjs` installs external skills deterministically from 
 - **Full interactive E2E browser flows:** `npx skills add microsoft/playwright-cli --skill playwright-cli --copy -y`
 - **Extended SDLC playbooks (`CONSTRAINTS.md`, migrations, observability):** `npx skills add addyosmani/agent-skills --skill api-and-interface-design constraint-driven-development deprecation-and-migration observability-and-instrumentation performance-optimization --copy -y`
 - **React / Next.js:** `npx skills add vercel-labs/agent-skills --skill vercel-react-best-practices vercel-composition-patterns --copy -y`
+- **SaaS CRO, onboarding, pricing & SEO playbooks:** `npx skills add coreyhaines31/marketingskills --skill product-marketing cro onboarding pricing seo-audit schema --copy -y` *(keep `antislop-copywriting` active so generated copy avoids hype filler)*
+- **Searchable palette, font-pairing & UI style catalog (Python 3):** `npx skills add nextlevelbuilder/ui-ux-pro-max-skill --skill ui-ux-pro-max --copy -y` *(feed lookup outputs into `DESIGN.md` v2 and `UX.md` v1 instead of creating a parallel `design-system/MASTER.md`)*
 
 ### Runtime prerequisites
 
@@ -143,7 +145,7 @@ Blueprint/
 │       ├── oil-dev/                 # Repo map, L1-L3 planning, TDD, debugging, diff review & audit
 │       ├── git-ship/                # Rebase, PR creation, CI/Vercel waiter & squash merge
 │       ├── oil-motion-effect/       # Damped spring solver (10 stacks) & reduced-motion Web Animations
-│       ├── oil-visual-audit/        # Headless Chrome CDP layout/WCAG audit & @2x showcase renderer
+│       ├── oil-visual-audit/        # Headless Chrome CDP layout/WCAG/SEO audit & @2x showcase renderer
 │       ├── design-md/               # 17-section DESIGN.md v2 visual specification guide
 │       └── readme-craft/            # Verified README.md structure & Anti-Slop documentation workflow
 ├── .ai/                             # Clean placeholder templates populated on project init

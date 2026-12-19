@@ -11,6 +11,7 @@ import { parseArgs as parseReviewArgs } from '../.agents/skills/oil-dev/scripts/
 import { classifyChecks, encodeRefPath, parseArgs as parseMergeArgs } from '../.agents/skills/git-ship/scripts/wait-and-merge.mjs';
 import { PRESETS, formatSpring, fromPhysics, spring } from '../.agents/skills/oil-motion-effect/scripts/spring.mjs';
 import { renderShowcaseHtml, sanitizeCardId } from '../.agents/skills/oil-visual-audit/scripts/visual-audit.mjs';
+import { BROWSER_SEO_SNAPSHOT_EXPR, evaluateSeoSnapshot } from '../.agents/skills/oil-visual-audit/scripts/seo-audit.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -110,4 +111,100 @@ test('visual-audit.mjs sanitizes showcase card IDs, escapes HTML, and supports -
   const parsed = JSON.parse(dryOut);
   assert.equal(parsed.mode, 'audit');
   assert.equal(parsed.opts.target, 'index.html');
+});
+
+test('seo-audit.mjs validates clean metadata, flags technical SEO defects, and integrates with visual-audit --dry-run --seo', () => {
+  assert.doesNotThrow(() => new Function(`return ${BROWSER_SEO_SNAPSHOT_EXPR}`));
+
+  const clean = evaluateSeoSnapshot({
+    lang: 'en-US',
+    title: 'Complete Guide to Technical SEO Audits Today!',
+    description: 'Learn how to audit titles, meta descriptions, canonical URLs, OpenGraph tags, headings, and structured JSON-LD.',
+    viewport: 'width=device-width, initial-scale=1',
+    robots: ['index, follow'],
+    canonicals: ['https://example.com/guide'],
+    og: {
+      title: 'Guide',
+      description: 'Detailed guide',
+      image: 'https://example.com/og.png',
+    },
+    headings: [
+      { level: 1, text: 'Main Heading' },
+      { level: 2, text: 'Section' },
+    ],
+    jsonLdRaw: [
+      JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', headline: 'Guide' }),
+      JSON.stringify({ '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage', name: 'Guide' }] }),
+    ],
+    imagesMissingAlt: [],
+    uncrawlableLinks: [],
+    genericLinks: [],
+  });
+  assert.equal(clean.issues.length, 0);
+  assert.equal(clean.metadata.canonical, 'https://example.com/guide');
+  assert.equal(clean.metadata.h1Count, 1);
+  assert.equal(clean.metadata.jsonLdCount, 2);
+
+  const rulesOf = (snap) => new Set(evaluateSeoSnapshot(snap).issues.map((i) => i.rule));
+
+  const missingRules = rulesOf({});
+  for (const r of [
+    'missingHtmlLang',
+    'missingTitle',
+    'missingMetaDescription',
+    'missingViewport',
+    'missingCanonical',
+    'missingOpenGraph',
+    'missingH1',
+  ]) {
+    assert.ok(missingRules.has(r), `Expected ${r} on empty snapshot`);
+  }
+
+  const invalidRules = rulesOf({
+    lang: 'not_valid_lang!',
+    title: 'Short',
+    description: 'Too short description.',
+    viewport: 'width=device-width, initial-scale=1',
+    robots: ['noindex, follow'],
+    canonicals: ['/guide', 'https://example.com/other'],
+    og: { title: 'Guide', description: 'Detailed guide', image: '/og.png' },
+    headings: [
+      { level: 1, text: 'First' },
+      { level: 1, text: 'Second' },
+      { level: 3, text: 'Skipped' },
+    ],
+    jsonLdRaw: ['{bad json', JSON.stringify({ name: 'Missing context and type' })],
+    imagesMissingAlt: ['/hero.png'],
+    uncrawlableLinks: ['Open modal'],
+    genericLinks: ['Click here'],
+  });
+  for (const r of [
+    'invalidHtmlLang',
+    'titleLength',
+    'metaDescriptionLength',
+    'noindexDetected',
+    'multipleCanonicals',
+    'invalidCanonical',
+    'invalidOpenGraphImage',
+    'multipleH1',
+    'skippedHeadingLevel',
+    'invalidJsonLd',
+    'imageMissingAlt',
+    'uncrawlableLink',
+    'genericLinkText',
+  ]) {
+    assert.ok(invalidRules.has(r), `Expected ${r} on invalid snapshot`);
+  }
+
+  assert.ok(rulesOf({ title: 'A'.repeat(75) }).has('titleLength'));
+  assert.ok(rulesOf({ description: 'D'.repeat(175) }).has('metaDescriptionLength'));
+  assert.ok(rulesOf({ robots: ['none'] }).has('noindexDetected'));
+  assert.ok(rulesOf({ canonicals: ['/guide'] }).has('invalidCanonical'));
+
+  const dryOut = execFileSync(
+    process.execPath,
+    [path.join(ROOT, '.agents', 'skills', 'oil-visual-audit', 'scripts', 'visual-audit.mjs'), '--dry-run', '--seo', 'index.html'],
+    { cwd: ROOT, encoding: 'utf8', windowsHide: true }
+  );
+  assert.equal(JSON.parse(dryOut).opts.seo, true);
 });

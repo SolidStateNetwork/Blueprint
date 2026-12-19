@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openCdpSession } from './chrome-cdp.mjs';
+import { BROWSER_SEO_SNAPSHOT_EXPR, evaluateSeoSnapshot } from './seo-audit.mjs';
 
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
 const RATIOS = { '16:9': [1600, 900], '4:3': [1440, 1080], '1:1': [1200, 1200] };
@@ -143,7 +144,7 @@ export function renderShowcaseHtml(card, specDir) {
   </style></head><body><div><div class="eyebrow">${esc(card.eyebrow || card.layout || 'Showcase')}</div><h1>${esc(card.title)}</h1><p class="sub">${esc(card.subtitle)}</p></div>${body}</body></html>`;
 }
 
-async function capturePage(cdp, url, { width, height, dpr = 1, full = false, outFile, waitMs = 300, audit = true }) {
+async function capturePage(cdp, url, { width, height, dpr = 1, full = false, outFile, waitMs = 300, audit = true, seo = false }) {
   const { targetId } = await cdp.call('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.call('Target.attachToTarget', { targetId, flatten: true });
   const consoleErrors = [];
@@ -187,9 +188,14 @@ async function capturePage(cdp, url, { width, height, dpr = 1, full = false, out
       const evalRes = await cdp.call('Runtime.evaluate', { expression: BROWSER_AUDIT_EXPR, returnByValue: true }, sessionId);
       issues = evalRes.result?.value || [];
     }
+    let seoReport = null;
+    if (seo) {
+      const seoRes = await cdp.call('Runtime.evaluate', { expression: BROWSER_SEO_SNAPSHOT_EXPR, returnByValue: true }, sessionId);
+      seoReport = evaluateSeoSnapshot(seoRes.result?.value || {});
+    }
     const { data } = await cdp.call('Page.captureScreenshot', { format: 'png', fromSurface: true }, sessionId);
     fs.writeFileSync(outFile, Buffer.from(data, 'base64'));
-    return { outFile: outFile.replace(/\\/g, '/'), width, height: captureHeight, dpr, consoleErrors, issues };
+    return { outFile: outFile.replace(/\\/g, '/'), width, height: captureHeight, dpr, consoleErrors, issues, ...(seoReport ? { seoReport } : {}) };
   } finally {
     off();
     try { await cdp.call('Target.closeTarget', { targetId }); } catch {}
@@ -197,7 +203,7 @@ async function capturePage(cdp, url, { width, height, dpr = 1, full = false, out
 }
 
 function parseArgs(argv) {
-  const opts = { sizes: ['desktop'], dpr: 1, full: false, out: './shots', strict: false, asJson: false, dryRun: false };
+  const opts = { sizes: ['desktop'], dpr: 1, full: false, out: './shots', strict: false, asJson: false, dryRun: false, seo: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--size') opts.sizes = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
@@ -205,6 +211,7 @@ function parseArgs(argv) {
     else if (a === '--full') opts.full = true;
     else if (a === '--out') opts.out = argv[++i];
     else if (a === '--showcase') opts.showcase = argv[++i];
+    else if (a === '--seo') opts.seo = true;
     else if (a === '--strict') opts.strict = true;
     else if (a === '--json') opts.asJson = true;
     else if (a === '--dry-run') opts.dryRun = true;
@@ -216,7 +223,7 @@ function parseArgs(argv) {
 async function main() {
   const argv = process.argv.slice(2);
   if (!argv.length || argv.includes('--help') || argv.includes('-h')) {
-    console.log('Usage:\n  node visual-audit.mjs <url|file.html> [--size desktop,mobile] [--dpr 2] [--full] [--out ./shots] [--strict] [--json] [--dry-run]\n  node visual-audit.mjs --showcase <spec.json> [--out ./shots] [--json]');
+    console.log('Usage:\n  node visual-audit.mjs <url|file.html> [--size desktop,mobile] [--dpr 2] [--full] [--seo] [--out ./shots] [--strict] [--json] [--dry-run]\n  node visual-audit.mjs --showcase <spec.json> [--out ./shots] [--json]');
     process.exit(argv.length ? 0 : 2);
   }
   const opts = parseArgs(argv);
@@ -231,6 +238,7 @@ async function main() {
   const cdp = await openCdpSession();
   try {
     const results = [];
+    let seo = null;
     if (opts.showcase) {
       const specPath = path.resolve(opts.showcase);
       const raw = JSON.parse(fs.readFileSync(specPath, 'utf8').replace(/^\uFEFF/, ''));
@@ -260,11 +268,14 @@ async function main() {
           return { width: w, height: h };
         })();
         const outFile = path.join(outDir, `${sizeKey}.png`);
-        results.push({ size: sizeKey, ...(await capturePage(cdp, pageUrl, { ...dim, dpr: opts.dpr, full: opts.full, outFile, audit: true })) });
+        const { seoReport, ...cap } = await capturePage(cdp, pageUrl, { ...dim, dpr: opts.dpr, full: opts.full, outFile, audit: true, seo: opts.seo && !seo });
+        if (seoReport) seo = seoReport;
+        results.push({ size: sizeKey, ...cap });
       }
     }
     const reportPath = path.join(outDir, 'audit-report.json');
-    const summary = { total_issues: results.reduce((n, r) => n + r.issues.length + r.consoleErrors.length, 0), captures: results };
+    const totalIssues = results.reduce((n, r) => n + r.issues.length + r.consoleErrors.length, 0) + (seo ? seo.issues.length : 0);
+    const summary = { total_issues: totalIssues, ...(seo ? { seo } : {}), captures: results };
     fs.writeFileSync(reportPath, JSON.stringify(summary, null, 2));
     if (opts.asJson) console.log(JSON.stringify(summary, null, 2));
     else console.log(`Captured ${results.length} PNG(s) in ${outDir} (issues: ${summary.total_issues})`);

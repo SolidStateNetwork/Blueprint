@@ -1,6 +1,12 @@
 # Engineering Workflows, Root-Cause Tactics & Simplify Pass
 
-## 1. L1 / L2 / L3 planning contract
+## 1. L0 discovery & L1 / L2 / L3 planning contract
+
+Before `L1`–`L3` planning on underspecified requests, run a short **L0 discovery** pass (skip when requirements are already concrete):
+- Read existing repo context first (`repo-map.mjs` plus relevant modules) before asking questions.
+- Ask 1–3 high-leverage clarifying questions rather than long questionnaires.
+- Present 2–3 concrete options with explicit blast-radius and maintenance trade-offs plus one recommended default.
+- Persist the approved architectural choice in `.ai/04-decisions.md` in initialized target projects rather than scattering ad-hoc `docs/plans/` files.
 
 For `L2` and `L3` work, lock a brief dispatch contract before modifying files:
 - **Scope (`--allow`)**: explicit glob patterns of files permitted to change.
